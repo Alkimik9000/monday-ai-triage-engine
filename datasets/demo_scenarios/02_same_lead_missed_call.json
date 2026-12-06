@@ -1,0 +1,10 @@
+{
+  "call_id": "sip-call-tlv-99201",
+  "caller_phone": "+972-54-777-8899",
+  "caller_name": "Roee Cohen",
+  "company_name": "Kineret FinTech IL",
+  "duration_sec": 19,
+  "sip_trunk": "il-tlv-sip-01",
+  "voicemail_transcript": "היי זה שוב רועי מכינרת פינטק, שלחתי לכם גם הודעה בוואטסאפ — אנחנו זמינים לשיחה עד 16:00 היום לעבור על ה-API שלכם, תחזרו אליי דחוף.",
+  "timestamp_iso": "2026-12-06T10:03:00Z"
+}

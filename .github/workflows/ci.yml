@@ -1,0 +1,40 @@
+name: CI Quality & Golden Eval Gates
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  verify:
+    name: Lint, Strict Types, Unit Tests & 20-Case Eval Suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Sync dependencies
+        run: uv sync --frozen --python 3.12 || uv sync --python 3.12
+
+      - name: Lint & format check (ruff)
+        run: |
+          uv run ruff check src tests scripts
+          uv run ruff format --check src tests scripts
+
+      - name: Strict static type check (mypy --strict)
+        run: uv run mypy --strict src tests scripts
+
+      - name: Unit & eval test suite (pytest)
+        run: uv run pytest -m "not monday_live" -v
+
+      - name: Run 20-case deterministic Golden Evaluation Harness
+        run: uv run python scripts/run_evals.py --llm-mode deterministic
