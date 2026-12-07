@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import AsyncMock
 
+import pytest
+
 from triage_engine.ai.router import LLMRouter
 from triage_engine.config import Settings
 from triage_engine.domain.events import (
@@ -19,7 +21,7 @@ from triage_engine.ingestion.normalizer import (
     normalize_webform_event,
     normalize_whatsapp_event,
 )
-from triage_engine.monday.client import MondayClient, MondaySchemaError
+from triage_engine.monday.client import MondayClient, MondaySchemaError, MondayTransientError
 from triage_engine.pipeline.orchestrator import TriageOrchestrator
 from triage_engine.store.sqlite_repo import SQLiteRepository
 
@@ -140,3 +142,75 @@ async def test_schema_error_persists_event_to_dead_letter_queue(
     dlq = await memory_repo.list_dead_letters()
     assert len(dlq) == 1
     assert dlq[0]["event_id"] == "wamid.DLQ_TEST"
+
+
+async def test_transient_failure_releases_event_claim_so_retry_succeeds(
+    test_settings: Settings,
+    memory_repo: SQLiteRepository,
+) -> None:
+    mock_monday = _build_mock_monday()
+    mock_monday.create_lead_item.side_effect = [
+        MondayTransientError("monday.com upstream HTTP 503"),
+        "item_555002",
+    ]
+    orchestrator = TriageOrchestrator(
+        settings=test_settings,
+        repo=memory_repo,
+        llm_router=LLMRouter(test_settings),
+        monday_client=mock_monday,
+    )
+
+    ev = normalize_whatsapp_event(
+        WhatsAppInboundPayload(
+            message_id="wamid.RETRY_AFTER_503",
+            from_phone="054-888-7766",
+            text="אנחנו 35 נציגים ומבקשים דמו דחוף היום!",
+        )
+    )
+
+    with pytest.raises(MondayTransientError):
+        await orchestrator.process(ev)
+
+    # Retry with the exact same event_id must succeed rather than short-circuit as duplicate
+    retried = await orchestrator.process(ev)
+    assert retried.status == "processed_new"
+    assert retried.monday is not None
+    assert retried.monday.item_id == "item_555002"
+    assert mock_monday.create_lead_item.await_count == 2
+
+
+async def test_transient_failure_after_create_merges_on_retry_without_duplicate_item(
+    test_settings: Settings,
+    memory_repo: SQLiteRepository,
+) -> None:
+    mock_monday = _build_mock_monday()
+    mock_monday.append_audit_update.side_effect = [
+        MondayTransientError("Transient network drop during create_update"),
+        "upd_retry_ok",
+    ]
+    orchestrator = TriageOrchestrator(
+        settings=test_settings,
+        repo=memory_repo,
+        llm_router=LLMRouter(test_settings),
+        monday_client=mock_monday,
+    )
+
+    ev = normalize_whatsapp_event(
+        WhatsAppInboundPayload(
+            message_id="wamid.PARTIAL_RETRY_1",
+            from_phone="052-901-2233",
+            text="רוצים לשמוע על אינטגרציית API ל-40 נציגים דחוף",
+        )
+    )
+
+    with pytest.raises(MondayTransientError):
+        await orchestrator.process(ev)
+
+    # Because lead_key -> item_id was cached immediately after create_lead_item,
+    # retry updates/merges the existing item instead of creating a duplicate item.
+    retried = await orchestrator.process(ev)
+    assert retried.status == "processed_merged"
+    assert retried.monday is not None
+    assert retried.monday.item_id == "item_555001"
+    assert mock_monday.create_lead_item.await_count == 1
+    assert mock_monday.update_lead_item.await_count == 1

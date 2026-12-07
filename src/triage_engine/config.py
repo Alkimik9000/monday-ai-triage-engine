@@ -27,6 +27,13 @@ class Settings(BaseSettings):
 
     # Webhook security
     monday_webhook_path_token: str = "dev-webhook-secret-token-change-me-32chars"
+    # Optional shared secret for /api/v1/webhooks/inbound/* (supports X-Webhook-Secret or X-Hub-Signature-256)
+    inbound_webhook_secret: str = ""
+
+    # Optional outbound HITL follow-up webhook (when empty, persists to local SQLite hitl_outbox only)
+    outbox_webhook_url: str = ""
+    outbox_webhook_secret: str = ""
+    outbox_timeout_seconds: float = 8.0
 
     # monday.com GraphQL v2 API
     monday_api_url: str = "https://api.monday.com/v2"

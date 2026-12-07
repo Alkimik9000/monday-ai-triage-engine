@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
 import logging
 from typing import Literal
 
+import httpx
 from pydantic import BaseModel
 
 from triage_engine.config import Settings
@@ -41,6 +45,7 @@ class HITLDispatchResult(BaseModel):
     new_status: str
     trigger_uuid: str
     outbox_id: int | None = None
+    delivery_status: str | None = None
     audit_update_id: str | None = None
 
 
@@ -53,10 +58,12 @@ class HITLDispatcher:
         settings: Settings,
         repo: SQLiteRepository,
         monday_client: MondayClient,
+        http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self._settings = settings
         self._repo = repo
         self._monday = monday_client
+        self._external_client = http_client
 
     async def handle_event(self, event: MondayWebhookEvent) -> HITLDispatchResult:
         """Validate loop guards, deduplicate triggerUuid, and execute HITL side-effects."""
@@ -141,16 +148,27 @@ class HITLDispatcher:
             recipient=recipient,
             message_body=message_body,
         )
+        delivery_status = await self._deliver_outbox_webhook(
+            outbox_id=outbox_entry.id,
+            item_id=item_id,
+            lead_key=lead_key,
+            channel=channel,
+            recipient=recipient,
+            message_body=message_body,
+            trigger_uuid=trigger_uuid,
+        )
+        if delivery_status != outbox_entry.delivery_status:
+            await self._repo.update_outbox_delivery_status(outbox_entry.id, delivery_status)
 
         confirmation_html = format_hitl_confirmation_html(
             action_badge=f"✅ Automated {channel} Follow-Up Dispatched",
             detail_en=(
                 f"Rep triggered 'Send Follow-Up'. Dispatched approved message to {recipient} "
-                f"(Outbox #{outbox_entry.id})."
+                f"(Outbox #{outbox_entry.id}, status={delivery_status})."
             ),
             detail_he=(
                 f"נציג אישר שליחת המשך טיפול ('Send Follow-Up'). ההודעה נשלחה אל {recipient} "
-                f"(מזהה שליחה #{outbox_entry.id})."
+                f"(מזהה שליחה #{outbox_entry.id}, סטטוס={delivery_status})."
             ),
             trigger_uuid=trigger_uuid,
         )
@@ -162,8 +180,62 @@ class HITLDispatcher:
             new_status=LeadStatusLabel.SEND_FOLLOW_UP.value,
             trigger_uuid=trigger_uuid,
             outbox_id=outbox_entry.id,
+            delivery_status=delivery_status,
             audit_update_id=upd_id,
         )
+
+    async def _deliver_outbox_webhook(
+        self,
+        *,
+        outbox_id: int,
+        item_id: str,
+        lead_key: str | None,
+        channel: str,
+        recipient: str,
+        message_body: str,
+        trigger_uuid: str,
+    ) -> str:
+        """Optionally POST approved follow-up to an external delivery bridge (WhatsApp/SMTP)."""
+        target_url = self._settings.outbox_webhook_url.strip()
+        if not target_url:
+            return "queued_local"
+
+        payload_bytes = json.dumps(
+            {
+                "outbox_id": outbox_id,
+                "item_id": item_id,
+                "lead_key": lead_key,
+                "channel": channel,
+                "recipient": recipient,
+                "message_body": message_body,
+                "trigger_uuid": trigger_uuid,
+            },
+            ensure_ascii=False,
+        ).encode("utf-8")
+
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        secret = self._settings.outbox_webhook_secret.strip()
+        if secret:
+            headers["X-Webhook-Secret"] = secret
+            headers["X-Hub-Signature-256"] = (
+                "sha256="
+                + hmac.new(secret.encode("utf-8"), payload_bytes, hashlib.sha256).hexdigest()
+            )
+
+        owns_client = self._external_client is None
+        client = self._external_client or httpx.AsyncClient(
+            timeout=self._settings.outbox_timeout_seconds
+        )
+        try:
+            resp = await client.post(target_url, content=payload_bytes, headers=headers)
+            resp.raise_for_status()
+            return "delivered"
+        except httpx.HTTPError as exc:
+            logger.error("Outbox webhook delivery failed for outbox_id=%d: %s", outbox_id, exc)
+            return "delivery_failed"
+        finally:
+            if owns_client:
+                await client.aclose()
 
     async def _dispatch_disqualification(
         self,

@@ -8,12 +8,12 @@ WORKDIR /app
 
 RUN pip install --no-cache-dir uv
 
-COPY pyproject.toml README.md ./
+COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
 COPY datasets ./datasets
 COPY scripts ./scripts
 
-RUN uv sync --no-dev --no-editable || uv sync --no-dev
+RUN uv sync --frozen --no-dev --no-editable || uv sync --frozen --no-dev
 
 EXPOSE 8000
 

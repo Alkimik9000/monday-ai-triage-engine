@@ -73,68 +73,67 @@ class TriageOrchestrator:
             )
 
         # Acquire per-prospect lock so multi-channel bursts for the same phone/email serialize cleanly
-        async with self._repo.lead_locks.get(lead_key):
-            # Check DNC / Disqualified suppression table before spending LLM tokens
-            if await self._repo.is_suppressed(lead_key):
-                await self._repo.mark_event_completed(event.event_id, "SUPPRESSED_DNC")
-                logger.info("Suppressed lead_key=%s skipped (previously Disqualified)", lead_key)
-                return PipelineResult(
-                    status="suppressed_dnc",
-                    event_id=event.event_id,
-                    lead_key=lead_key,
-                )
+        try:
+            async with self._repo.lead_locks.get(lead_key):
+                # Check DNC / Disqualified suppression table before spending LLM tokens
+                if await self._repo.is_suppressed(lead_key):
+                    await self._repo.mark_event_completed(event.event_id, "SUPPRESSED_DNC")
+                    logger.info(
+                        "Suppressed lead_key=%s skipped (previously Disqualified)", lead_key
+                    )
+                    return PipelineResult(
+                        status="suppressed_dnc",
+                        event_id=event.event_id,
+                        lead_key=lead_key,
+                    )
 
-            # Run Pre-LLM Gate (zero-LLM fast path + prompt-injection / pricing-bait inspection)
-            pre = run_pre_filter(event)
-            if pre.fast_path_decision is not None:
-                decision = pre.fast_path_decision
-            else:
-                decision = await self._llm.triage(event, pre.detected_flags)
+                # Run Pre-LLM Gate (zero-LLM fast path + prompt-injection / pricing-bait inspection)
+                pre = run_pre_filter(event)
+                if pre.fast_path_decision is not None:
+                    decision = pre.fast_path_decision
+                else:
+                    decision = await self._llm.triage(event, pre.detected_flags)
 
-            await self._repo.record_telemetry(event.event_id, decision.telemetry)
+                await self._repo.record_telemetry(event.event_id, decision.telemetry)
 
-            try:
-                monday_res = await self._sync_to_monday(event, decision)
-            except MondaySchemaError as exc:
-                logger.error("Non-retryable MondaySchemaError on event %s: %s", event.event_id, exc)
-                await self._repo.record_dead_letter(
+                try:
+                    monday_res = await self._sync_to_monday(event, decision)
+                except MondaySchemaError as exc:
+                    logger.error(
+                        "Non-retryable MondaySchemaError on event %s: %s", event.event_id, exc
+                    )
+                    await self._repo.record_dead_letter(
+                        event.event_id,
+                        type(exc).__name__,
+                        str(exc),
+                        event.raw_payload_json,
+                    )
+                    await self._repo.mark_event_completed(event.event_id, "DEAD_LETTER")
+                    return PipelineResult(
+                        status="dead_lettered",
+                        event_id=event.event_id,
+                        lead_key=lead_key,
+                        decision=decision,
+                        error_detail=str(exc),
+                    )
+
+                await self._repo.mark_event_completed(
                     event.event_id,
-                    type(exc).__name__,
-                    str(exc),
-                    event.raw_payload_json,
+                    "COMPLETED",
+                    monday_item_id=monday_res.item_id,
                 )
-                await self._repo.mark_event_completed(event.event_id, "DEAD_LETTER")
+
                 return PipelineResult(
-                    status="dead_lettered",
+                    status="processed_merged" if monday_res.merged_existing else "processed_new",
                     event_id=event.event_id,
                     lead_key=lead_key,
                     decision=decision,
-                    error_detail=str(exc),
+                    monday=monday_res,
                 )
-
-            await self._repo.upsert_lead_mapping(
-                lead_key=lead_key,
-                monday_item_id=monday_res.item_id,
-                display_name=event.contact.display_name,
-                urgency=decision.urgency.value,
-                fit_score=decision.fit_score,
-                draft_followup=decision.draft_followup,
-                phone_e164=event.contact.phone_e164,
-                email=event.contact.email,
-            )
-            await self._repo.mark_event_completed(
-                event.event_id,
-                "COMPLETED",
-                monday_item_id=monday_res.item_id,
-            )
-
-            return PipelineResult(
-                status="processed_merged" if monday_res.merged_existing else "processed_new",
-                event_id=event.event_id,
-                lead_key=lead_key,
-                decision=decision,
-                monday=monday_res,
-            )
+        except Exception:
+            # Release IN_PROGRESS claim on retryable/unexpected failures so webhook retries succeed
+            await self._repo.release_event_claim(event.event_id)
+            raise
 
     async def _sync_to_monday(
         self,
@@ -168,6 +167,16 @@ class TriageOrchestrator:
                 decision.fit_score = cached.last_fit_score
 
             item_id = await self._monday.update_lead_item(existing_item_id, event, decision)
+            await self._repo.upsert_lead_mapping(
+                lead_key=lead_key,
+                monday_item_id=item_id,
+                display_name=event.contact.display_name,
+                urgency=decision.urgency.value,
+                fit_score=decision.fit_score,
+                draft_followup=decision.draft_followup,
+                phone_e164=event.contact.phone_e164,
+                email=event.contact.email,
+            )
             if (
                 decision.urgency == UrgencyTier.P1_IMMEDIATE
                 and existing_group_id != self._settings.monday_group_sla_urgent
@@ -190,6 +199,18 @@ class TriageOrchestrator:
             )
 
         item_id = await self._monday.create_lead_item(target_group_id, event, decision)
+        # Cache lead_key -> item_id immediately after create_item so a transient failure during
+        # append_audit_update causes the retry to merge cleanly instead of creating a duplicate item.
+        await self._repo.upsert_lead_mapping(
+            lead_key=lead_key,
+            monday_item_id=item_id,
+            display_name=event.contact.display_name,
+            urgency=decision.urgency.value,
+            fit_score=decision.fit_score,
+            draft_followup=decision.draft_followup,
+            phone_e164=event.contact.phone_e164,
+            email=event.contact.email,
+        )
         audit_html = format_triage_audit_html(event, decision, is_merged_followup=False)
         update_id = await self._monday.append_audit_update(item_id, audit_html)
         return MondayUpsertResult(

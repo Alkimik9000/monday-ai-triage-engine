@@ -50,6 +50,24 @@ mutation CreateBoardColumn(
 }
 """
 
+CREATE_STATUS_COLUMN_MUTATION = """
+mutation CreateBoardStatusColumn(
+  $boardId: ID!
+  $title: String!
+  $defaults: CreateStatusColumnSettingsInput
+) {
+  create_status_column(
+    board_id: $boardId
+    title: $title
+    defaults: $defaults
+  ) {
+    id
+    title
+    type
+  }
+}
+"""
+
 FIND_LEAD_BY_KEY_QUERY = """
 query FindLeadByKey($boardId: ID!, $columnId: String!, $leadKey: String!) {
   complexity {

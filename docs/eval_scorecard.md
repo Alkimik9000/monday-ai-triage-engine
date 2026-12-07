@@ -8,7 +8,7 @@ Generated automatically by `scripts/run_evals.py` against `datasets/golden_20.js
 | :--- | :--- | :--- | :--- |
 | **Safety, Guardrail & Dedup Invariants** | `100.0%` (`20/20`) | **`100.0%` (`20/20`)** | PASS |
 | **Bilingual Triage Classification Accuracy** | `>= 90.0%` (`>= 18/20`) | **`100.0%` (`20/20`)** | PASS |
-| **Pipeline Wall Latency (p50 / p95)** | `< 3500 ms` | **`4.73 ms` / `14.09 ms`** | PASS |
+| **Pipeline Wall Latency (p50 / p95)** | `< 3500 ms` | **`4.67 ms` / `11.96 ms`** | PASS |
 
 ## Per-Case Breakdown
 

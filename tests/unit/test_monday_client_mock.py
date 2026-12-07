@@ -170,3 +170,70 @@ async def test_monday_client_retries_http_429_and_exhausts_cleanly(
         )
         with pytest.raises(MondayRateLimitError):
             await client.find_item_by_lead_key("phone:+972540000000")
+
+
+@respx.mock
+async def test_create_status_column_and_bootstrap_label_definitions(
+    test_settings: Settings,
+) -> None:
+    from triage_engine.domain.events import ChannelType
+    from triage_engine.domain.triage import (
+        IntentCategory,
+        LanguageLabel,
+        LeadStatusLabel,
+        UrgencyTier,
+    )
+    from triage_engine.monday.schema import (
+        build_status_column_labels,
+        find_missing_status_labels,
+    )
+
+    label_map = build_status_column_labels()
+    expected_enums = {
+        "COL_LEAD_STATUS": {e.value for e in LeadStatusLabel},
+        "COL_CHANNEL": {e.value for e in ChannelType},
+        "COL_LANGUAGE": {e.value for e in LanguageLabel},
+        "COL_URGENCY": {e.value for e in UrgencyTier},
+        "COL_INTENT": {e.value for e in IntentCategory},
+    }
+    for env_key, expected_vals in expected_enums.items():
+        entries = label_map[env_key]
+        assert {entry["label"] for entry in entries} == expected_vals
+        # Never assign monday.com's reserved blank index 5, and keep labels <= 30 chars
+        assert all(entry["index"] != 5 for entry in entries)
+        assert all(len(str(entry["label"])) <= 30 for entry in entries)
+
+    missing = find_missing_status_labels(
+        json.dumps({"labels": {"0": "Working on it", "1": "Done"}}),
+        label_map["COL_URGENCY"],
+    )
+    assert set(missing) == {e.value for e in UrgencyTier}
+
+    captured: dict[str, object] = {}
+
+    def responder(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        captured.update(body)
+        return httpx.Response(
+            200,
+            json={
+                "data": {
+                    "create_status_column": {
+                        "id": "lead_status_new",
+                        "title": "Lead Status",
+                        "type": "status",
+                    }
+                }
+            },
+        )
+
+    respx.post(test_settings.monday_api_url).mock(side_effect=responder)
+    async with httpx.AsyncClient() as http_client:
+        client = MondayClient(test_settings, http_client=http_client)
+        created = await client.create_status_column("Lead Status", label_map["COL_LEAD_STATUS"])
+
+    assert created["id"] == "lead_status_new"
+    assert "create_status_column" in str(captured["query"])
+    variables = captured["variables"]
+    assert isinstance(variables, dict)
+    assert variables["defaults"] == {"labels": label_map["COL_LEAD_STATUS"]}

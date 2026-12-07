@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS hitl_outbox (
     channel TEXT NOT NULL,
     recipient TEXT NOT NULL,
     message_body TEXT NOT NULL,
+    delivery_status TEXT NOT NULL DEFAULT 'queued_local',
     created_at TEXT NOT NULL
 );
 
@@ -111,6 +112,7 @@ class OutboxEntry:
     recipient: str
     message_body: str
     created_at: str
+    delivery_status: str = "queued_local"
 
 
 class KeyedLockRegistry:
@@ -149,6 +151,13 @@ class SQLiteRepository:
         await conn.execute("PRAGMA busy_timeout=5000;")
         await conn.execute("PRAGMA foreign_keys=ON;")
         await conn.executescript(_SCHEMA_SQL)
+        # Lightweight additive migration for pre-existing local SQLite databases
+        cursor = await conn.execute("PRAGMA table_info(hitl_outbox)")
+        outbox_cols = {str(row["name"]) for row in await cursor.fetchall()}
+        if "delivery_status" not in outbox_cols:
+            await conn.execute(
+                "ALTER TABLE hitl_outbox ADD COLUMN delivery_status TEXT NOT NULL DEFAULT 'queued_local'"
+            )
         await conn.commit()
         self._conn = conn
 
@@ -178,6 +187,19 @@ class SQLiteRepository:
             )
             await conn.commit()
             return cursor.rowcount == 1
+
+    async def release_event_claim(self, event_id: str) -> None:
+        """Release an IN_PROGRESS claim after a retryable failure so webhook retries succeed."""
+        conn = self._require_conn()
+        async with self._write_lock:
+            await conn.execute(
+                """
+                DELETE FROM processed_events
+                WHERE event_id = ? AND status = 'IN_PROGRESS'
+                """,
+                (event_id,),
+            )
+            await conn.commit()
 
     async def mark_event_completed(
         self,
@@ -353,6 +375,7 @@ class SQLiteRepository:
         channel: str,
         recipient: str,
         message_body: str,
+        delivery_status: str = "queued_local",
     ) -> OutboxEntry:
         """Record a human-approved follow-up message in hitl_outbox."""
         conn = self._require_conn()
@@ -360,10 +383,12 @@ class SQLiteRepository:
         async with self._write_lock:
             cursor = await conn.execute(
                 """
-                INSERT INTO hitl_outbox (item_id, lead_key, channel, recipient, message_body, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO hitl_outbox (
+                    item_id, lead_key, channel, recipient, message_body, delivery_status, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (item_id, lead_key, channel, recipient, message_body, now_iso),
+                (item_id, lead_key, channel, recipient, message_body, delivery_status, now_iso),
             )
             await conn.commit()
             row_id = int(cursor.lastrowid or 0)
@@ -375,7 +400,18 @@ class SQLiteRepository:
             recipient=recipient,
             message_body=message_body,
             created_at=now_iso,
+            delivery_status=delivery_status,
         )
+
+    async def update_outbox_delivery_status(self, outbox_id: int, delivery_status: str) -> None:
+        """Update delivery status ('queued_local', 'delivered', 'delivery_failed') for an outbox item."""
+        conn = self._require_conn()
+        async with self._write_lock:
+            await conn.execute(
+                "UPDATE hitl_outbox SET delivery_status = ? WHERE id = ?",
+                (delivery_status, outbox_id),
+            )
+            await conn.commit()
 
     async def list_outbox(self, item_id: str | None = None) -> list[OutboxEntry]:
         """Return dispatched outbox entries (optionally filtered by monday item_id)."""
@@ -397,6 +433,7 @@ class SQLiteRepository:
                 recipient=str(r["recipient"]),
                 message_body=str(r["message_body"]),
                 created_at=str(r["created_at"]),
+                delivery_status=str(r["delivery_status"]),
             )
             for r in rows
         ]

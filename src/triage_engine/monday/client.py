@@ -22,6 +22,7 @@ from triage_engine.monday.queries import (
     CREATE_COLUMN_MUTATION,
     CREATE_GROUP_MUTATION,
     CREATE_LEAD_ITEM_MUTATION,
+    CREATE_STATUS_COLUMN_MUTATION,
     DELETE_ITEM_MUTATION,
     FIND_LEAD_BY_KEY_QUERY,
     GET_BOARD_SCHEMA_QUERY,
@@ -269,6 +270,20 @@ class MondayClient:
             variables["defaults"] = json.dumps(defaults, ensure_ascii=False)
         data = await self.execute_graphql(CREATE_COLUMN_MUTATION, variables)
         return dict(data["create_column"])
+
+    async def create_status_column(
+        self,
+        title: str,
+        labels: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Create a typed status column with explicit label/color/index defaults."""
+        variables: dict[str, Any] = {
+            "boardId": str(self._settings.monday_board_id),
+            "title": title,
+            "defaults": {"labels": labels},
+        }
+        data = await self.execute_graphql(CREATE_STATUS_COLUMN_MUTATION, variables)
+        return dict(data["create_status_column"])
 
     async def find_item_by_lead_key(self, lead_key: str) -> MondayBoardItemRef | None:
         """Query monday.com items_page_by_column_values for an existing Lead Key."""

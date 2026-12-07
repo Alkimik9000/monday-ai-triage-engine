@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+import hashlib
+import hmac
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from triage_engine.domain.events import (
     VoipMissedCallPayload,
@@ -16,7 +19,37 @@ from triage_engine.ingestion.normalizer import (
 )
 from triage_engine.pipeline.orchestrator import PipelineResult, TriageOrchestrator
 
-router = APIRouter(prefix="/api/v1/webhooks/inbound", tags=["inbound-webhooks"])
+
+async def verify_inbound_webhook_auth(request: Request) -> None:
+    """Enforce X-Webhook-Secret or HMAC-SHA256 X-Hub-Signature-256 when configured."""
+    expected: str = request.app.state.settings.inbound_webhook_secret.strip()
+    if not expected:
+        return
+
+    provided_secret = request.headers.get("x-webhook-secret", "")
+    if provided_secret and hmac.compare_digest(provided_secret, expected):
+        return
+
+    provided_sig = request.headers.get("x-hub-signature-256", "")
+    if provided_sig:
+        raw_body = await request.body()
+        expected_sig = (
+            "sha256=" + hmac.new(expected.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+        )
+        if hmac.compare_digest(provided_sig.lower(), expected_sig.lower()):
+            return
+
+    raise HTTPException(
+        status_code=401,
+        detail="Invalid or missing inbound webhook authentication",
+    )
+
+
+router = APIRouter(
+    prefix="/api/v1/webhooks/inbound",
+    tags=["inbound-webhooks"],
+    dependencies=[Depends(verify_inbound_webhook_auth)],
+)
 
 
 def _get_orchestrator(request: Request) -> TriageOrchestrator:

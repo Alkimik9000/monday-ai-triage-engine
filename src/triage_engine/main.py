@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
@@ -14,7 +15,12 @@ from triage_engine.config import Settings, get_settings
 from triage_engine.hitl.dispatcher import HITLDispatcher
 from triage_engine.hitl.webhook_routes import router as hitl_router
 from triage_engine.ingestion.routes import router as inbound_router
-from triage_engine.monday.client import MondayClient
+from triage_engine.monday.client import (
+    MondayAuthError,
+    MondayClient,
+    MondayRateLimitError,
+    MondayTransientError,
+)
 from triage_engine.pipeline.orchestrator import TriageOrchestrator
 from triage_engine.store.sqlite_repo import SQLiteRepository
 
@@ -70,17 +76,57 @@ def create_app(
         monday_client=active_monday,
     )
 
+    @app.exception_handler(MondayRateLimitError)
+    async def handle_monday_rate_limit(
+        _request: Request,
+        exc: MondayRateLimitError,
+    ) -> JSONResponse:
+        retry_after = str(max(1, math.ceil(exc.retry_after_seconds)))
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Upstream monday.com rate limit exceeded; safe to retry"},
+            headers={"Retry-After": retry_after},
+        )
+
+    @app.exception_handler(MondayTransientError)
+    async def handle_monday_transient(
+        _request: Request,
+        _exc: MondayTransientError,
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Upstream monday.com transient error; safe to retry"},
+        )
+
+    @app.exception_handler(MondayAuthError)
+    async def handle_monday_auth(
+        _request: Request,
+        _exc: MondayAuthError,
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=502,
+            content={"detail": "Upstream monday.com authentication rejected"},
+        )
+
     @app.middleware("http")
     async def enforce_payload_size_limit(
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
         content_len = request.headers.get("content-length")
-        if content_len and int(content_len) > MAX_WEBHOOK_BYTES:
-            return JSONResponse(
-                status_code=413,
-                content={"detail": "Payload exceeds 64KB security ceiling"},
-            )
+        if content_len:
+            try:
+                parsed_len = int(content_len)
+            except ValueError:
+                return JSONResponse(
+                    status_code=400,
+                    content={"detail": "Invalid Content-Length header"},
+                )
+            if parsed_len > MAX_WEBHOOK_BYTES:
+                return JSONResponse(
+                    status_code=413,
+                    content={"detail": "Payload exceeds 64KB security ceiling"},
+                )
         body = await request.body()
         if len(body) > MAX_WEBHOOK_BYTES:
             return JSONResponse(
