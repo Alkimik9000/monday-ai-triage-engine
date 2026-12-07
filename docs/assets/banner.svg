@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="monday.com Bilingual AI Triage Engine">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1020"/>
+      <stop offset="55%" stop-color="#111a33"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="accentBar" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff3d57"/>
+      <stop offset="35%" stop-color="#ffcb00"/>
+      <stop offset="70%" stop-color="#00c875"/>
+      <stop offset="100%" stop-color="#0073ea"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0073ea" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#00c875" stop-opacity="0.04"/>
+    </linearGradient>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#94a3b8" fill-opacity="0.14"/>
+    </pattern>
+  </defs>
+
+  <!-- Base card -->
+  <rect width="1200" height="320" rx="18" fill="url(#bg)"/>
+  <rect width="1200" height="320" rx="18" fill="url(#grid)"/>
+  <ellipse cx="980" cy="150" rx="260" ry="150" fill="url(#glow)"/>
+  <rect x="0" y="0" width="1200" height="5" rx="2" fill="url(#accentBar)"/>
+  <rect x="1" y="1" width="1198" height="318" rx="17" fill="none" stroke="#334155" stroke-opacity="0.65" stroke-width="1.5"/>
+
+  <!-- Left brand & title block -->
+  <g transform="translate(56, 52)">
+    <!-- monday-inspired 3-dot status mark -->
+    <circle cx="10" cy="12" r="6" fill="#ff3d57"/>
+    <circle cx="28" cy="12" r="6" fill="#ffcb00"/>
+    <circle cx="46" cy="12" r="6" fill="#00c875"/>
+    <text x="68" y="17" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600" letter-spacing="1.8" fill="#94a3b8">REVOPS · CRM AUTOMATION · GRAPHQL V2</text>
+
+    <text x="0" y="72" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="40" font-weight="800" fill="#f8fafc">monday.com AI Triage Engine</text>
+    <text x="0" y="108" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="400" fill="#cbd5e1">Deterministic Bilingual (Hebrew RTL / English) Inbound Lead,</text>
+    <text x="0" y="133" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="400" fill="#cbd5e1">SIP Missed-Call &amp; WhatsApp Pipeline with Bi-Directional HITL</text>
+
+    <!-- Metric pills -->
+    <g transform="translate(0, 166)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600">
+      <rect x="0" y="0" width="176" height="34" rx="8" fill="#0f172a" stroke="#00c875" stroke-opacity="0.65"/>
+      <circle cx="18" cy="17" r="4" fill="#00c875"/>
+      <text x="31" y="21.5" fill="#e2e8f0">20/20 Eval Safety</text>
+
+      <rect x="190" y="0" width="184" height="34" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-opacity="0.65"/>
+      <circle cx="208" cy="17" r="4" fill="#38bdf8"/>
+      <text x="221" y="21.5" fill="#e2e8f0">0% CRM Duplicates</text>
+
+      <rect x="388" y="0" width="194" height="34" rx="8" fill="#0f172a" stroke="#f59e0b" stroke-opacity="0.65"/>
+      <circle cx="406" cy="17" r="4" fill="#f59e0b"/>
+      <text x="419" y="21.5" fill="#e2e8f0">0 Price / SLA Leaks</text>
+    </g>
+  </g>
+
+  <!-- Right mini architecture diagram -->
+  <g transform="translate(765, 44)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <!-- Panel frame -->
+    <rect x="0" y="0" width="380" height="232" rx="14" fill="#0f172a" fill-opacity="0.88" stroke="#334155" stroke-width="1.2"/>
+
+    <!-- Step 1: Inbound channels -->
+    <rect x="20" y="20" width="340" height="44" rx="9" fill="#1e293b" stroke="#475569" stroke-width="1"/>
+    <circle cx="38" cy="42" r="5" fill="#00c875"/>
+    <text x="52" y="39" font-size="12" font-weight="700" fill="#f1f5f9">INBOUND CHANNELS</text>
+    <text x="52" y="54" font-size="11" fill="#94a3b8">WhatsApp (HE/EN) · SIP Missed Calls · Web Forms</text>
+
+    <!-- Connector 1 -->
+    <line x1="190" y1="64" x2="190" y2="84" stroke="#38bdf8" stroke-width="1.8"/>
+    <polygon points="185,80 195,80 190,87" fill="#38bdf8"/>
+
+    <!-- Step 2: Engine core -->
+    <rect x="20" y="88" width="340" height="54" rx="9" fill="#172554" stroke="#3b82f6" stroke-width="1.2"/>
+    <circle cx="38" cy="115" r="5" fill="#38bdf8"/>
+    <text x="52" y="109" font-size="12" font-weight="700" fill="#f8fafc">FASTAPI TRIAGE &amp; GUARDRAILS</text>
+    <text x="52" y="126" font-size="11" fill="#bfdbfe">E.164 Dedup · SQLite WAL · Gemini → Fallback</text>
+
+    <!-- Connector 2 -->
+    <line x1="150" y1="142" x2="150" y2="162" stroke="#00c875" stroke-width="1.8"/>
+    <polygon points="145,158 155,158 150,165" fill="#00c875"/>
+    <line x1="230" y1="166" x2="230" y2="146" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="4 3"/>
+    <polygon points="225,150 235,150 230,143" fill="#f59e0b"/>
+    <text x="242" y="158" font-size="10" font-weight="600" fill="#fbbf24">HITL Webhook</text>
+
+    <!-- Step 3: monday.com CRM -->
+    <rect x="20" y="166" width="340" height="46" rx="9" fill="#1e293b" stroke="#ff3d57" stroke-opacity="0.7" stroke-width="1.2"/>
+    <circle cx="38" cy="189" r="5" fill="#ff3d57"/>
+    <text x="52" y="186" font-size="12" font-weight="700" fill="#f8fafc">monday.com CRM (GraphQL v2)</text>
+    <text x="52" y="201" font-size="11" fill="#cbd5e1">SLA Groups · Double-JSON Columns · HTML Audit</text>
+  </g>
+</svg>

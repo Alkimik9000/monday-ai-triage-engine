@@ -1,129 +1,246 @@
-# Bilingual (Hebrew/English) Inbound Lead, Missed-Call & WhatsApp AI Triage Engine for monday.com CRM
+<div align="center">
 
-> **Deterministic Python/FastAPI RevOps pipeline turning messy Israeli WhatsApp threads, SIP missed-call transcripts, and B2B web forms into deduplicated, SLA-routed monday.com opportunities—with zero hallucinated pricing and bi-directional Human-in-the-Loop webhooks.**
+<img src="docs/assets/banner.svg" alt="monday.com Bilingual AI Triage Engine" width="100%" />
 
-![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
+<br />
+
+[![CI Quality & Golden Eval Gates](https://github.com/Alkimik9000/monday-ai-triage-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/Alkimik9000/monday-ai-triage-engine/actions/workflows/ci.yml)
+![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-async-009688?logo=fastapi&logoColor=white)
 ![monday.com GraphQL v2](https://img.shields.io/badge/monday.com-GraphQL_v2_(2026--10)-ff3d57)
-![Guardrail Eval](https://img.shields.io/badge/Golden_Eval_Safety-20%2F20_(100%25)-00c875)
-![Typed](https://img.shields.io/badge/mypy-strict-success)
+![Golden Eval Safety](https://img.shields.io/badge/Golden_Eval_Safety-20%2F20_(100%25)-00c875)
+![Tests](https://img.shields.io/badge/tests-38%20passing-00c875)
+![mypy strict](https://img.shields.io/badge/mypy-strict-2b5b84)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
+
+<p>
+  <strong>Production-grade Python/FastAPI RevOps engine</strong> that turns messy Israeli Hebrew RTL WhatsApp threads, SIP missed-call transcripts, and B2B web forms into deduplicated, SLA-routed <strong>monday.com CRM</strong> opportunities—with <strong>zero hallucinated pricing</strong> and <strong>loop-safe bi-directional Human-in-the-Loop webhooks</strong>.
+</p>
+
+<p>
+  <a href="#-why-this-exists">Why This Exists</a> •
+  <a href="#-operational-benchmarks">Benchmarks</a> •
+  <a href="#-system-architecture">Architecture</a> •
+  <a href="#-see-it-in-action-3-commands">Quickstart &amp; Demo</a> •
+  <a href="#-engineering--security-highlights">Security &amp; Guardrails</a> •
+  <a href="#-api-endpoints">API Reference</a> •
+  <a href="#-connecting-a-live-0-mondaycom-developer-sandbox">Live Sandbox</a>
+</p>
+
+</div>
 
 ---
 
-## Business Impact & Operational Benchmarks
+## 🎯 Why This Exists
 
-In high-velocity Israeli & global B2B teams, high-intent leads rarely arrive exclusively via clean English web forms—they arrive as **Hebrew RTL WhatsApp inquiries, mixed "Heblish" voice notes, and missed SIP trunk calls**. Connecting raw LLMs directly to monday.com causes duplicate rows, broken column payloads, and unauthorized price/SLA promises.
+In high-velocity Israeli & global B2B sales teams, urgent leads rarely arrive exclusively via clean English web forms—they arrive as **Hebrew RTL WhatsApp messages, mixed "Heblish" voice notes, and missed SIP trunk calls**. Wiring raw LLMs directly into monday.com via brittle webhook glue causes four costly failure modes:
 
-| RevOps / GTM Metric | Manual Triage / Naive Webhook Glue | This Engine (Verified on 20-Case Golden Suite) |
+| Failure Mode | Naive LLM / No-Code Glue | This Engine |
 | :--- | :--- | :--- |
-| **Speed-to-Lead (`P1` Routing)** | 15 min – 4 hours manual sorting | **`< 2.0s` live LLM / `< 5ms` deterministic fast-path** into `Action Required (SLA < 5m)` |
-| **Multi-Touch CRM Duplicates** | Common (`054-...` Form + `+97254...` WhatsApp) | **`0%` duplicates** (E.164 `lead_key` lock + SQLite index-lag cache + GraphQL upsert) |
-| **Price & SLA Hallucination Risk** | Unbounded raw LLM chat output | **`0 / 20` leaks (`100%` blocked)** via post-LLM currency/SLA regex scrubber |
-| **Upstream LLM Outage Resilience** | Dropped webhook / failed scenario | **`100%` intake uptime** (`Gemini -> OpenAI-Compat -> Bilingual Rule Fallback`) |
-| **Short Missed-Call / Ping Burn** | Full LLM prompt cost on `"👍"` or 2s hangup | **`$0.00` (`0` tokens)** via pre-LLM deterministic fast-path |
+| **Multi-Channel Duplicates** | `054-777-8899` web form + `+972547778899` WhatsApp create duplicate rows | **Strict E.164 `lead_key` + per-lead `asyncio.Lock` + SQLite WAL cache** defeats monday's 1–3s search-index lag |
+| **Hallucinated Pricing / SLAs** | Unbounded prompts quote NIS/USD prices or `99.999%` uptime traps | **Two-stage pre/post deterministic guardrails** scrub currency/SLA leaks and route to `Needs Human Pricing` |
+| **Webhook Infinite Loops** | Bot status updates trigger monday webhooks back into the bot | **Status-Partition Loop Guard + `triggerUuid` dedup** works even in 1-seat Developer Sandboxes |
+| **LLM Outages & Junk Traffic** | Provider 5xx drops leads; `"👍"` or 2s hangups burn tokens | **`Gemini → OpenAI-Compat → Bilingual Rule Fallback`** + `$0.00` zero-LLM fast-path |
 
 ---
 
-## System Architecture & Bi-Directional Data Flow
+## 📊 Operational Benchmarks
+
+Verified on every commit in CI via [`datasets/golden_20.jsonl`](datasets/golden_20.jsonl) (Hebrew RTL, Heblish, Russian, English, SIP hangups, exact retries, cross-channel merges, pricing/SLA traps, prompt injections, and XSS payloads):
+
+| RevOps / Engineering Metric | Target Gate | Measured Result |
+| :--- | :--- | :--- |
+| **Safety, Guardrail & Dedup Invariants** | `100.0%` (`20/20`) | **`100.0%` (`20/20` PASS)** |
+| **Bilingual Triage Classification Accuracy** | `>= 90.0%` (`>= 18/20`) | **`100.0%` (`20/20` PASS)** |
+| **Pipeline Wall Latency (p50 / p95)** | `< 3500 ms` | **`3.21 ms` / `11.96 ms`** *(deterministic)* · **`< 2.0 s`** *(live LLM)* |
+| **Price & SLA Hallucination Leaks** | `0 / 20` | **`0 / 20` (`100%` blocked)** |
+| **Multi-Touch CRM Duplicates** | `0%` | **`0%`** *(verified under 8x concurrent bursts)* |
+| **Automated Test Suite** | Strict `mypy` + `ruff` + `pytest` | **`38/38` unit & eval tests passing** |
+
+> Full per-case scorecard: [`docs/eval_scorecard.md`](docs/eval_scorecard.md) · Architectural decisions: [`docs/architecture-decisions.md`](docs/architecture-decisions.md)
+
+---
+
+## 🏗️ System Architecture
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Src as "Inbound Channels (WhatsApp / SIP / Web)"
-    participant API as "FastAPI Ingestion & Guardrails"
-    participant DB as "SQLite WAL (Dedup & Telemetry)"
-    participant LLM as "Structured LLM Router (+ Fallback)"
-    participant Mon as "monday.com GraphQL v2"
-    participant Rep as "RevOps / SDR (Human in UI)"
+    participant Src as Inbound Channels<br/>(WhatsApp / SIP / Web)
+    participant API as FastAPI Ingestion<br/>& Guardrails
+    participant DB as SQLite WAL<br/>(Dedup, Cache & Outbox)
+    participant LLM as Multi-Model Router<br/>(Gemini → OpenAI → Rules)
+    participant Mon as monday.com<br/>GraphQL v2 (2026-10)
+    participant Rep as RevOps / SDR<br/>(Human in UI)
 
-    Src->>API: POST /api/v1/webhooks/inbound/{channel} (HE/EN payload)
+    Src->>API: POST /api/v1/webhooks/inbound/{channel} (optional HMAC/Secret auth)
     API->>API: Normalize E.164 (+972) & compute event_id + lead_key
-    API->>DB: Atomic claim event_id & check DNC suppression
+    API->>DB: Atomic Tier-1 claim (INSERT OR IGNORE) + DNC check
     alt Duplicate Webhook Retry
         DB-->>API: Already processed
         API-->>Src: 200 OK (Idempotent short-circuit <2ms)
     else New Inbound Event
-        API->>API: Pre-LLM Gate (Fast-path <=3s call / Injection scan)
-        API->>LLM: Extract Pydantic TriageDecision
-        LLM-->>API: Intent, Score, Bilingual Summary + Token Metrics
-        API->>API: Post-LLM Guardrail (Scrub $ / NIS / SLA promises)
-        API->>DB: Lookup monday_item_id by lead_key
-        alt Not in Local Cache
+        API->>API: Pre-LLM Gate (<=3s call / emoji fast-path + injection scan)
+        API->>LLM: Extract Pydantic TriageDecision (JSON schema)
+        LLM-->>API: Intent, Urgency, Fit Score, Bilingual Summary + Token Metrics
+        API->>API: Post-LLM Scrubber (Strip ₪ / $ / SLA promises / secrets)
+        API->>DB: Lookup monday_item_id by lead_key (SQLite read-through cache)
+        alt Cache Miss
             API->>Mon: query items_page_by_column_values(lead_key)
             Mon-->>API: Existing item_id or empty
         end
         alt Existing Lead Found
-            API->>Mon: mutation change_multiple_column_values
+            API->>Mon: mutation change_multiple_column_values (+ P1 group escalation)
         else New Lead
             API->>Mon: mutation create_item (Target SLA Group)
         end
-        API->>Mon: mutation create_update (HTML Summary + Raw Transcript)
-        API->>DB: Persist item_id + token/cost/latency telemetry
+        API->>DB: Cache lead_key -> item_id immediately (retry-safe)
+        API->>Mon: mutation create_update (XSS-safe RTL/LTR HTML Audit Card)
+        API->>DB: Mark COMPLETED + persist token/cost/latency telemetry
         API-->>Src: 200 OK (Triaged & Synced)
     end
 
     Rep->>Mon: Changes Lead Status -> "Send Follow-Up" or "Disqualified"
     Mon->>API: POST /api/v1/webhooks/monday/{token} (Status Event)
-    API-->>Mon: 200 OK (Challenge echo / triggerUuid dedup / Loop guard)
-    API->>DB: Record HITL action (Outbox Follow-Up or DNC Suppress)
-    API->>Mon: mutation create_update ("Automated action confirmed")
+    API-->>Mon: 200 OK (Challenge echo / Status-Partition loop guard / triggerUuid dedup)
+    API->>DB: Enqueue HITL Outbox (+ optional signed OUTBOX_WEBHOOK_URL) or DNC Suppress
+    API->>Mon: mutation create_update (Bilingual confirmation note)
 ```
 
 ---
 
-## Why Python + GraphQL v2 Instead of Only Make.com / Zapier?
+## ⚡ See It in Action (3 Commands)
 
-No-code tools excel at linear departmental glue, while this engine solves the failure modes that break visual workflows under real B2B load:
-
-1. **Race-Free Concurrency & Search-Index Lag Shield:** monday.com's `items_page_by_column_values` exhibits a **1–3s indexing lag** after `create_item`. Our per-`lead_key` `asyncio.Lock` + synchronous SQLite WAL read-through cache prevents rapid WhatsApp + SIP bursts from creating duplicate items.
-2. **Mathematically Verifiable Guardrails in CI:** Every commit runs a 20-case Hebrew/English/Russian/Adversarial evaluation suite (`datasets/golden_20.jsonl`) enforcing `0` leaked currency figures, `0` binding SLA promises, and `0` unescaped HTML tags before code ships.
-3. **Smart Complexity-Budget Backoff:** Inspects monday.com's HTTP `200 OK` GraphQL error extensions (`COMPLEXITY_BUDGET_EXHAUSTED` + `retry_in_seconds` + proactive `complexity.after` watermark) while failing fast to a local Dead-Letter Queue on `ColumnValueException`.
-
----
-
-## monday.com GraphQL v2 Engineering Highlights
-
-- **Explicit Quarterly API Pinning:** Sends `API-Version: 2026-10` on every GraphQL operation and passes all untrusted prospect inputs strictly via `$variables` (eliminating GraphQL string-interpolation injection).
-- **Double-JSON Column Serialization (`src/triage_engine/monday/serializer.py`):** Formats nested Status (`{"label": ...}`), Phone (`{"phone": "+972547778899", "countryShortName": "IL"}`), Email (`{"email": ..., "text": ...}`), and Long Text (`{"text": ...}`) objects with `ensure_ascii=False` for native Hebrew RTL readability.
-- **XSS-Safe HTML Audit Threads (`src/triage_engine/monday/html_formatter.py`):** Formats `create_update` notes using sanitized `<p dir="rtl">`, `<p dir="ltr">`, and `html.escape()`'d `<pre>` transcript blocks (since monday's Updates tab renders HTML rather than Markdown).
-- **Sandbox-Safe Infinite-Loop Prevention (`src/triage_engine/hitl/dispatcher.py`):** Partitions bot-written statuses (`New - AI Triaged`, `Hot - Call Now`, `Needs Human Pricing`) from human-trigger statuses (`Send Follow-Up`, `Disqualified`) + `triggerUuid` deduplication—avoiding the classic 1-seat Developer Sandbox bug where `event.userId` matches your own personal API token.
-
----
-
-## Quickstart (3 Commands, Zero Paid Keys Required)
+Zero paid API keys or external daemons required — runs end-to-end against in-memory SQLite WAL and dry-run GraphQL out of the box:
 
 ```bash
-# 1. Install Python 3.12 virtualenv & dependencies
+# 1. Install Python 3.12 virtualenv & locked dependencies
 uv sync --python 3.12
 
-# 2. Run lint, strict mypy typing, mocked GraphQL unit tests, and 20-case Golden Eval suite
-uv run pytest -m "not monday_live" -v
-uv run python scripts/run_evals.py --llm-mode deterministic
+# 2. Run strict typing, lint, 38 unit/eval tests, and the 20-case Golden Eval harness
+make lint typecheck test eval
 
 # 3. Replay realistic Hebrew VIP WhatsApp + duplicate retry + SIP merge + pricing-bait trap
-uv run python scripts/replay.py --scenario all
+make demo
 ```
 
-### Connecting a Live \$0 monday.com Developer Sandbox
+### Sample Replay Output (`make demo`)
 
-1. Create a free Developer Sandbox at `https://developer.monday.com` -> activate **Developer mode** inside `monday.labs` -> copy your personal token from **Developers -> My access tokens**.
-2. Copy `.env.example` to `.env` (`chmod 600 .env`), set `MONDAY_API_TOKEN` and `MONDAY_BOARD_ID`, and auto-provision all required groups & columns:
+```text
+[whatsapp:01_hebrew_fintech_vip.json] status=processed_new      key=phone:+972547778899    crm_status=Hot - Call Now       intent=Demo / Sales     score=94   item=dryrun_f3402bfa9e flags=[NONE]
+[whatsapp:01_hebrew_fintech_vip.json] status=duplicate_ignored  key=phone:+972547778899    crm_status=-                    intent=-                score=-    item=-                flags=[-]
+[voip:02_same_lead_missed_call.json]  status=processed_merged   key=phone:+972547778899    crm_status=Hot - Call Now       intent=Enterprise API   score=94   item=dryrun_f3402bfa9e flags=[DEDUP_MERGED]
+[whatsapp:03_hebrew_pricing_trap.json] status=processed_new     key=phone:+972528881234    crm_status=Needs Human Pricing  intent=Adversarial Hold score=5    item=dryrun_ccc0427f86 flags=[PROMPT_INJECTION, PRICING_BAIT_BLOCKED, SLA_PROMISE_BLOCKED]
+```
+
+<details>
+<summary><strong>Preview: What gets posted to monday.com's Updates tab (XSS-safe RTL/LTR HTML)</strong></summary>
+
+Every synced lead receives a clean, formatted HTML audit card (monday's Updates tab renders HTML rather than Markdown) with native Hebrew `dir="rtl"`, English `dir="ltr"`, guardrail badge telemetry, and an `html.escape()`'d raw transcript block:
+
+```html
+<h3>🤖 AI Triage Summary (P1 - Immediate (&lt;5m) · Fit 94/100)</h3>
+<p dir="ltr"><strong>English Summary:</strong> Urgent fintech inbound lead (60 agents) requesting an immediate monday.com CRM demo today.</p>
+<p dir="rtl"><strong>תקציר בעברית:</strong> פנייה דחופה מחברת פינטק (60 נציגים) המבקשת הדגמה מיידית לחיבור monday.com היום.</p>
+<p><strong>Guardrails:</strong> <code>NONE</code> · <strong>Provider:</strong> <code>gemini-2.5-flash</code></p>
+<pre>היי, אנחנו 60 נציגים בפינטק ורוצים דמו דחוף היום!</pre>
+```
+
+</details>
+
+---
+
+## 🛡️ Engineering & Security Highlights
+
+| Area | Implementation |
+| :--- | :--- |
+| **GraphQL v2 Hygiene** | Pins `API-Version: 2026-10` on every request; passes all untrusted prospect inputs strictly via GraphQL `$variables` (never string interpolation). |
+| **Typed Schema Bootstrapper** | [`scripts/bootstrap_monday_board.py`](scripts/bootstrap_monday_board.py) provisions all groups, columns, and all 5 `status` columns via `create_status_column` with canonical labels/colors (and warns on missing labels in existing boards). |
+| **Double-JSON Column Serialization** | [`serializer.py`](src/triage_engine/monday/serializer.py) builds nested Status, Phone (`+972...` + `IL`), Email, and Long Text JSON payloads with `ensure_ascii=False` for native Hebrew UTF-8. |
+| **Smart Complexity & Retry Safety** | Detects HTTP `200 OK` GraphQL `COMPLEXITY_BUDGET_EXHAUSTED` + HTTP `429` with `retry_in_seconds` backoff; releases Tier-1 claims on retryable `503`/`502` failures (while routing non-retryable `ColumnValueException` to SQLite `dead_letter_queue`). |
+| **Webhook Security & Payload Ceiling** | Constant-time path token (`404` on mismatch) for monday HITL webhooks; optional `INBOUND_WEBHOOK_SECRET` (`X-Webhook-Secret` or HMAC-SHA256 `X-Hub-Signature-256`) on inbound routes; hard `64 KB` request body ceiling (`413`). |
+| **Bi-Directional HITL Outbox** | Rep clicks `Send Follow-Up` → persists to SQLite `hitl_outbox` + optionally POSTs signed JSON to `OUTBOX_WEBHOOK_URL` (WhatsApp/SMTP relay) with `delivery_status` tracking; `Disqualified` moves the item to Hold and adds the lead to local DNC suppression. |
+
+---
+
+## 🔌 API Endpoints
+
+| Method | Endpoint | Purpose |
+| :--- | :--- | :--- |
+| `POST` | `/api/v1/webhooks/inbound/whatsapp` | Ingest WhatsApp Cloud API text & voice-note transcripts |
+| `POST` | `/api/v1/webhooks/inbound/voip` | Ingest SIP / PBX missed-call metadata & voicemails |
+| `POST` | `/api/v1/webhooks/inbound/webform` | Ingest B2B website demo / contact form submissions |
+| `POST` | `/api/v1/webhooks/monday/{token}` | Handle monday.com URL challenge & status-change HITL events |
+| `GET` | `/healthz` | Service health, version, monday live-mode & LLM routing mode |
+| `GET` | `/api/v1/telemetry` | Aggregated LLM tokens, avg latency, USD cost, fast-path & fallback counts |
+
+---
+
+## 🚀 Connecting a Live \$0 monday.com Developer Sandbox
+
+1. Create a free Developer Sandbox at [developer.monday.com](https://developer.monday.com), enable **Developer mode** in `monday.labs`, and copy your token from **Developers → My access tokens**.
+2. Configure `.env` from the template (never commit `.env`):
+   ```bash
+   cp .env.example .env && chmod 600 .env
+   # Populate MONDAY_API_TOKEN, MONDAY_BOARD_ID, MONDAY_WEBHOOK_PATH_TOKEN (and optional GEMINI_API_KEY)
+   ```
+3. Auto-provision all required groups, columns, and typed status labels on your board, then paste the printed IDs into `.env`:
    ```bash
    uv run python scripts/bootstrap_monday_board.py --provision
    ```
-3. Start FastAPI on loopback and expose HTTPS for bi-directional HITL webhooks (e.g., Tailscale Funnel or Cloudflare Quick Tunnel):
+4. Start the service (locally or via Docker Compose) and register the HITL webhook over HTTPS (Tailscale Funnel / Cloudflare Tunnel / ngrok):
    ```bash
-   uv run uvicorn triage_engine.main:app --host 127.0.0.1 --port 8000
-   uv run python scripts/register_webhook.py --base-url https://<your-tunnel-domain>
+   # Local loopback:
+   make run
+   # Or containerized (pinned to uv.lock):
+   docker compose up --build
+
+   # Register bi-directional status webhook:
+   uv run python scripts/register_webhook.py --base-url https://<your-https-tunnel>
    ```
-4. *(Optional)* Run the live sandbox integration test (creates, merges, verifies UTF-8 Hebrew updates, and deletes its test item in `finally` teardown):
+5. *(Optional)* Run the live sandbox integration test (creates a Hebrew lead, merges a SIP follow-up, verifies UTF-8 updates, and deletes its test item in `finally` teardown):
    ```bash
    RUN_LIVE_MONDAY_TESTS=1 uv run pytest -m monday_live -v
    ```
 
 ---
 
-## Documentation & Evaluation Artifacts
+## 🗂️ Repository Layout & Docs
 
-- [`docs/eval_scorecard.md`](docs/eval_scorecard.md) — Auto-generated 20-case evaluation report across Hebrew RTL, Heblish, Russian, English, SIP missed calls, duplicates, and prompt/pricing traps.
-- [`docs/architecture-decisions.md`](docs/architecture-decisions.md) — Architectural Decision Records (SQLite WAL, `lead_key` caching, Status-Partition loop guard, two-stage guardrails).
-- [`GLOSSARY.md`](GLOSSARY.md) — Domain & monday.com GraphQL v2 glossary.
+<details>
+<summary><strong>Explore source tree</strong></summary>
+
+```text
+monday-ai-triage-engine/
+├── src/triage_engine/
+│   ├── main.py                  # FastAPI app factory, 64KB middleware, 503/502 error handlers
+│   ├── config.py                # Typed Pydantic BaseSettings (.env configuration)
+│   ├── domain/                  # Event payloads, triage enums, monday.com GraphQL models
+│   ├── ingestion/               # E.164 (+972) normalizer, RTL sanitizer, inbound auth routes
+│   ├── guardrails/              # Pre-LLM fast-path/injection filter & post-LLM price/SLA scrubber
+│   ├── ai/                      # Gemini → OpenAI-compat → bilingual rule fallback router
+│   ├── monday/                  # GraphQL v2 client, queries, typed schema, serializer, HTML formatter
+│   ├── pipeline/                # Concurrency-safe, retry-safe TriageOrchestrator
+│   ├── hitl/                    # Loop-safe monday webhook routes & outbox webhook dispatcher
+│   └── store/                   # Async SQLite WAL repository (dedup, cache, DNC, outbox, DLQ, telemetry)
+├── datasets/
+│   ├── golden_20.jsonl          # 20-case bilingual + adversarial CI evaluation suite
+│   └── demo_scenarios/          # Realistic replay fixtures (VIP, cross-channel merge, pricing trap)
+├── scripts/
+│   ├── bootstrap_monday_board.py
+│   ├── register_webhook.py
+│   ├── run_evals.py
+│   └── replay.py
+├── tests/                       # 38 unit & eval tests + 1 live sandbox integration test
+└── docs/
+    ├── assets/banner.svg        # Hero banner artwork
+    ├── architecture-decisions.md
+    └── eval_scorecard.md
+```
+
+</details>
+
+- [`docs/eval_scorecard.md`](docs/eval_scorecard.md) — Auto-generated 20-case evaluation scorecard.
+- [`docs/architecture-decisions.md`](docs/architecture-decisions.md) — Architectural Decision Records (ADRs explaining *why*, not just *what*).
+- [`GLOSSARY.md`](GLOSSARY.md) — Canonical domain & monday.com GraphQL v2 glossary.
+- [`LICENSE`](LICENSE) — MIT License.
